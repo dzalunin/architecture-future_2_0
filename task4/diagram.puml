@@ -1,0 +1,50 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Deployment.puml
+
+title Deployment Diagram – Terraform + Ansible deployment in Yandex Cloud
+
+Deployment_Node(dev, "Developer Workstation", "Local machine") {
+    Container(terraform, "Terraform CLI", "Terraform", "Provisioning infrastructure in Yandex Cloud")
+}
+
+Deployment_Node(yc, "Yandex Cloud", "Cloud Provider") {
+    Deployment_Node(vpc, "VPC", "Virtual Private Cloud", "Managed by Terraform") {
+        Container(network, "VPC Network", "yandex_vpc_network")
+        Container(subnet, "Public Subnet", "yandex_vpc_subnet")
+    }
+    
+    Deployment_Node(compute, "Compute Cloud", "Virtual Machines") {
+        Container(disk, "Boot Disk", "yandex_compute_disk", "network-ssd\nName: f2_vm_name-disk\nSize: f2_vm_disk_size_gb")
+        
+        Deployment_Node(vm, "Compute Instance", "Linux VM", "Managed by Terraform") {
+            Container(instance, "future2-platform-dev", "yandex_compute_instance", "vCPU: f2_vm_cores\nRAM: f2_vm_ram_gb")
+            Container(cloudinit, "cloud-init", "cloud-config", "User data: f2_metadata")
+            Container(os, "Operating System", "Linux", "Image: f2_vm_image_name")
+            Container(apps, "Application Stack", "Docker / Kafka / etc", "Configured by Ansible from CI/CD")
+        }
+    }
+}
+
+Deployment_Node(ci, "CI/CD", "Build server") {
+    Container(ansible, "Ansible", "Configuration Management", "Configures application stack after deployment")
+}
+
+' Terraform создает инфраструктуру
+Rel(terraform, network, "creates")
+Rel(terraform, subnet, "creates")
+Rel(terraform, disk, "creates")
+Rel(terraform, instance, "creates")
+
+' Связи внутри инфраструктуры
+Rel(instance, subnet, "connected to")
+Rel(instance, disk, "boots from")
+Rel(terraform, cloudinit, "passes user-data")
+Rel(cloudinit, os, "configures")
+
+' Ansible настраивает приложения после развертывания
+Rel(ansible, apps, "configures", "SSH connection")
+Rel(ci, ansible, "triggers", "After successful deployment")
+
+' Зависимость: сначала инфраструктура, потом конфигурация
+Rel(instance, ansible, "available for", "After VM is ready")
+@enduml
